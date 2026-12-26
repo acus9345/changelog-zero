@@ -60,6 +60,29 @@ function readJson(path: string): Record<string, unknown> | undefined {
   }
 }
 
+interface PackageJson {
+  version?: unknown;
+  packages?: Record<string, { version?: unknown } | undefined>;
+}
+
+/** Change the "version" that `read` finds. Others, such as a "version" script, may come before it. */
+function replaceVersion(text: string, version: string, read: (json: PackageJson) => unknown): string {
+  const parse = (json: string) => read(JSON.parse(json.replace(/^\uFEFF/, "")) as PackageJson);
+  try {
+    const old = parse(text);
+    if (typeof old !== "string" || old === version) return text;
+    for (const m of text.matchAll(/("version"\s*:\s*")([^"]*)"/g)) {
+      if (m[2] !== old) continue;
+      const start = m.index + m[1]!.length;
+      const next = text.slice(0, start) + version + text.slice(start + old.length);
+      if (parse(next) === version) return next;
+    }
+  } catch {
+    // Not valid JSON: leave it alone.
+  }
+  return text;
+}
+
 /** Set "version" in a JSON file without reformatting anything else. */
 function setVersion(path: string, version: string, lockfile: boolean): boolean {
   let text: string;
@@ -68,12 +91,9 @@ function setVersion(path: string, version: string, lockfile: boolean): boolean {
   } catch {
     return false;
   }
-  // The first "version" key is the package's own; it comes before any dependencies.
-  let next = text.replace(/("version"\s*:\s*")[^"]*(")/, `$1${version}$2`);
-  if (lockfile) {
-    // package-lock v2/v3 repeats the version under packages[""].
-    next = next.replace(/("packages"\s*:\s*\{\s*""\s*:\s*\{[^{}]*?"version"\s*:\s*")[^"]*(")/, `$1${version}$2`);
-  }
+  let next = replaceVersion(text, version, (json) => json.version);
+  // package-lock v2/v3 repeats the version under packages[""].
+  if (lockfile) next = replaceVersion(next, version, (json) => json.packages?.[""]?.version);
   if (next === text) return false;
   writeFileSync(path, next);
   return true;
@@ -205,8 +225,11 @@ function run(argv: string[]): number {
   } catch {
     existing = undefined;
   }
-  if (existing !== undefined && version !== "Unreleased" && new RegExp(`^## \\[?${escapeRegExp(version)}\\]?(?:\\s|$)`, "m").test(existing)) {
+  if (existing !== undefined && version !== "Unreleased" && new RegExp(`^## \\[?${escapeRegExp(version)}(?:\\]|\\s|$)`, "m").test(existing)) {
     throw new ChangelogError(`${file} already has a section for ${version}. Pick another version with --release.`);
+  }
+  if (existing !== undefined && version === "Unreleased" && /^## \[?Unreleased\]?[^\n]*\n\s*(?!## |\[[^\]]+\]: )\S/im.test(existing)) {
+    throw new ChangelogError(`${file} already has an Unreleased section with notes. Remove it first, or run without --write.`);
   }
   writeFileSync(file, insertRelease(existing, rendered));
   const notes = [`Wrote ${version} to ${file} (${rendered.shown} ${rendered.shown === 1 ? "entry" : "entries"}).`];
@@ -215,7 +238,7 @@ function run(argv: string[]): number {
       setVersion(resolve(cwd, "package.json"), version, false) ? "package.json" : undefined,
       setVersion(resolve(cwd, "package-lock.json"), version, true) ? "package-lock.json" : undefined,
     ].filter(Boolean);
-    notes.push(bumped.length > 0 ? `Set version ${version} in ${bumped.join(" and ")}.` : "package.json already has this version.");
+    notes.push(bumped.length > 0 ? `Set version ${version} in ${bumped.join(" and ")}.` : "No version to change in package.json.");
   }
   if (version !== "Unreleased") notes.push(`Next: commit, then tag ${prefix}${version}.`);
   process.stdout.write(`${notes.join("\n")}\n`);

@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A hand-written `## [Unreleased]` section keeps its heading when a release is written.
+- After a release, pre-release tags such as `v2.0.0-beta.1` no longer count as newer than `v2.0.0`.
+- `--bump` changes only the package's own version, not a `version` script that comes before it.
+- `BREAKING CHANGE:` text that spans several lines is kept whole.
+- `--write` also recognizes existing headings like `## [1.2.0](https://...)`, and refuses to add a second Unreleased section.
+- The entry count includes breaking changes, and a repository without commits gets a clear message.
+
 ## [0.1.0] - 2026-10-18
 
 ### Added

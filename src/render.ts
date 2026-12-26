@@ -58,10 +58,11 @@ export function renderRelease(options: RenderOptions): RenderedRelease {
     list.push(line);
     groups.set(title, list);
   };
-  let shown = 0;
+  const shown = new Set<Commit>();
 
   const breaking = options.commits.filter((c) => c.breaking !== undefined);
   for (const c of breaking) {
+    shown.add(c);
     add(style === "conventional" ? "⚠ Breaking Changes" : "Changed", entry(c, style === "conventional" ? c.breaking! : `**Breaking:** ${c.breaking}`));
   }
   for (const c of options.commits) {
@@ -76,7 +77,7 @@ export function renderRelease(options: RenderOptions): RenderedRelease {
       if (style === "keepachangelog" && c.breaking !== undefined) continue;
       add(style === "conventional" ? section.title : section.keepTitle, entry(c, c.subject));
     }
-    shown++;
+    shown.add(c);
   }
 
   const order =
@@ -100,7 +101,7 @@ export function renderRelease(options: RenderOptions): RenderedRelease {
         ? undefined
         : `${bracket}: ${repo}/releases/tag/${to}`;
   }
-  return { section, link, shown };
+  return { section, link, shown: shown.size };
 }
 
 const DEFAULT_HEADER =
@@ -117,7 +118,7 @@ export function insertRelease(changelog: string | undefined, release: RenderedRe
   if (!text.endsWith("\n")) text += "\n";
 
   // Drop an empty "## [Unreleased]" section; its changes are what this release contains.
-  text = text.replace(/^## \[?Unreleased\]?[^\n]*\n(?:\s*\n)*(?=## |\[[^\]]+\]: |$)/im, "");
+  text = text.replace(/^## \[?Unreleased\]?[^\n]*\n(?:\s*\n)*(?=## |\[[^\]]+\]: |$(?![\s\S]))/im, "");
   const lines = text.split("\n");
   // A non-empty Unreleased section (hand-written notes) stays on top.
   const firstRelease = lines.findIndex((l) => /^## /.test(l) && !/^## \[?Unreleased\]?/i.test(l));

@@ -28,9 +28,46 @@ export function git(args: readonly string[], cwd: string): string {
 
 /** Version tags (`v1.2.3`, or `1.2.3` with an empty prefix) reachable from `ref`, newest first. */
 export function versionTags(cwd: string, prefix = "v", ref = "HEAD"): string[] {
-  const out = git(["tag", "--merged", ref, "--sort=-v:refname", "--list", `${prefix}*`], cwd);
+  let out: string;
+  try {
+    out = git(["tag", "--merged", ref, "--list", `${prefix}*`], cwd);
+  } catch (error) {
+    // A brand-new repository has no HEAD yet.
+    if (error instanceof ChangelogError && ref === "HEAD" && /malformed object name/i.test(error.message)) return [];
+    throw error;
+  }
   const pattern = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\d+\\.\\d+\\.\\d+(?:[-+].*)?$`);
-  return out.split(/\r?\n/).map((t) => t.trim()).filter((t) => pattern.test(t));
+  return out
+    .split(/\r?\n/)
+    .map((t) => t.trim())
+    .filter((t) => pattern.test(t))
+    .sort((a, b) => compareVersions(b.slice(prefix.length), a.slice(prefix.length)));
+}
+
+/** Semantic Versioning precedence. git's own version sort puts 2.0.0-beta.1 after 2.0.0. */
+function compareVersions(a: string, b: string): number {
+  const parse = (v: string) => {
+    const [, core, pre] = /^([\d.]+)(?:-([^+]*))?/.exec(v)!;
+    return { core: core!.split("."), pre: pre?.split(".") };
+  };
+  const [x, y] = [parse(a), parse(b)];
+  const compareLists = (l: string[], r: string[]): number => {
+    for (let i = 0; i < Math.max(l.length, r.length); i++) {
+      const [p, q] = [l[i], r[i]];
+      if (p === q) continue;
+      if (p === undefined) return -1;
+      if (q === undefined) return 1;
+      const [pn, qn] = [/^\d+$/.test(p), /^\d+$/.test(q)];
+      if (pn && qn) return Number(p) - Number(q);
+      if (pn !== qn) return pn ? -1 : 1;
+      return p < q ? -1 : 1;
+    }
+    return 0;
+  };
+  const core = compareLists(x.core, y.core);
+  if (core !== 0) return core;
+  if (x.pre === undefined || y.pre === undefined) return Number(x.pre === undefined) - Number(y.pre === undefined);
+  return compareLists(x.pre, y.pre);
 }
 
 const SEP = "\x1f";
@@ -47,7 +84,7 @@ export function getCommits(cwd: string, from: string | undefined, to = "HEAD"): 
     out = git(["log", "--no-merges", `--format=%H${SEP}%s${SEP}%b${SEP}%an${SEP}%aI${END}`, range, "--"], cwd);
   } catch (error) {
     // A brand-new repository has no HEAD yet.
-    if (error instanceof ChangelogError && /does not have any commits|bad default revision|unknown revision/i.test(error.message) && from === undefined) return [];
+    if (error instanceof ChangelogError && /does not have any commits|bad default revision|bad revision 'HEAD'|unknown revision/i.test(error.message) && from === undefined) return [];
     throw error;
   }
   return out

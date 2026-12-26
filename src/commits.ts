@@ -18,7 +18,7 @@ export interface Commit {
 
 const HEADER = /^(?<type>[a-zA-Z][a-zA-Z0-9-]*)(?:\((?<scope>[^()\r\n]*)\))?(?<bang>!)?:[ \t]+(?<subject>\S.*)$/;
 const REVERT = /^Revert "(?<inner>.+)"\s*$/;
-const BREAKING_FOOTER = /^BREAKING[ -]CHANGE:[ \t]*(?<text>[\s\S]*?)(?=\n[A-Za-z][\w-]*(?:: | #)|\s*$)/m;
+const BREAKING_FOOTER = /^BREAKING[ -]CHANGE:[ \t]*(?<text>[\s\S]*?)(?=\n[A-Za-z][\w-]*(?:: | #)|\s*$(?![\s\S]))/m;
 
 /** Parse one commit message. */
 export function parseCommit(raw: { hash: string; subject: string; body?: string; author?: string; date?: string }): Commit {

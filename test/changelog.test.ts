@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { bumpFor, insertRelease, nextVersion, normalizeRepoUrl, parseCommit, renderRelease } from "../dist/index.js";
+import { bumpFor, insertRelease, nextVersion, normalizeRepoUrl, parseCommit, renderRelease, versionTags } from "../dist/index.js";
 
 const CLI = join(import.meta.dirname, "..", "dist", "cli.js");
 const dirs: string[] = [];
@@ -24,6 +24,7 @@ describe("parseCommit", () => {
     assert.equal(feat.breaking, undefined);
     assert.equal(c("refactor!: drop Node 18").breaking, "drop Node 18");
     assert.equal(c("fix: tidy", "Some text.\n\nBREAKING CHANGE: config moved to app.json\nCloses #3").breaking, "config moved to app.json");
+    assert.equal(c("fix: tidy", "BREAKING CHANGE: config moved\nto app.json\n\nCloses: #3").breaking, "config moved to app.json");
     assert.deepEqual(c("fix: tidy", "Closes #3, fixes #4").refs, [3, 4]);
     const plain = c("Update README");
     assert.equal(plain.type, undefined);
@@ -97,6 +98,18 @@ describe("renderRelease", () => {
     assert.match(insertRelease(undefined, r), /^# Changelog\n\nAll notable changes.*\n\n## \[1\.5\.0\]/);
   });
 
+  it("keeps hand-written Unreleased notes under their heading", () => {
+    const existing = "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- mine\n\n## [1.4.0] - 2026-01-01\n\n- old\n";
+    const out = insertRelease(existing, renderRelease({ version: "1.5.0", date: "2026-10-18", commits: [commits[1]!] }));
+    assert.match(out, /## \[Unreleased\]\n\n### Added\n\n- mine\n\n## \[1\.5\.0\][\s\S]*## \[1\.4\.0\]/);
+  });
+
+  it("counts breaking commits as shown", () => {
+    for (const style of ["conventional", "keepachangelog"] as const) {
+      assert.equal(renderRelease({ version: "2.0.0", commits: [c("feat!: a"), c("docs!: b"), c("docs: c")], style }).shown, 2);
+    }
+  });
+
   it("normalizes repository URLs", () => {
     for (const u of ["git+https://github.com/me/app.git", "git@github.com:me/app.git", "github:me/app", "me/app", "https://github.com/me/app/"]) {
       assert.equal(normalizeRepoUrl(u), "https://github.com/me/app", u);
@@ -151,6 +164,44 @@ describe("cli", () => {
     const again = cli(["--write"], dir);
     assert.equal(again.status, 1);
     assert.match(again.stderr, /already has a section for 1\.1\.0/);
+  });
+
+  it("starts from the release, not from a pre-release before it", () => {
+    const dir = repo();
+    const g = (...args: string[]) => execFileSync("git", args, { cwd: dir });
+    for (const tag of ["v2.0.0-beta.2", "v2.0.0-beta.10", "v2.0.0"]) {
+      g("commit", "-q", "--allow-empty", "-m", `feat: ${tag}`);
+      g("tag", tag);
+    }
+    g("commit", "-q", "--allow-empty", "-m", "fix: after");
+    assert.deepEqual(versionTags(dir), ["v2.0.0", "v2.0.0-beta.10", "v2.0.0-beta.2", "v1.0.0"]);
+    const json = JSON.parse(cli(["--json"], dir).stdout);
+    assert.equal(json.next, "2.0.1");
+    assert.equal(json.commits.length, 1);
+  });
+
+  it("--bump leaves a version script alone", () => {
+    const dir = repo();
+    const file = join(dir, "package.json");
+    writeFileSync(file, '{\n  "scripts": { "version": "1.0.0" },\n  "version": "1.0.0"\n}\n');
+    cli(["--write", "--bump"], dir);
+    assert.equal(readFileSync(file, "utf8"), '{\n  "scripts": { "version": "1.0.0" },\n  "version": "1.1.0"\n}\n');
+    writeFileSync(file, '{ "scripts": { "version": "changeset version" } }');
+    cli(["--write", "--bump", "--release", "3.0.0"], dir);
+    assert.equal(readFileSync(file, "utf8"), '{ "scripts": { "version": "changeset version" } }');
+  });
+
+  it("refuses sections the changelog already has, and repositories without commits", () => {
+    const dir = repo();
+    writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n\n## [1.1.0](https://example.com) (2026-01-01)\n\n- a\n");
+    assert.match(cli(["--write"], dir).stderr, /already has a section for 1\.1\.0/);
+    assert.equal(cli(["--write", "-r", "unreleased"], dir).status, 0);
+    assert.match(cli(["--write", "-r", "unreleased"], dir).stderr, /already has an Unreleased section/);
+
+    const empty = mkdtempSync(join(tmpdir(), "changelog-zero-"));
+    dirs.push(empty);
+    execFileSync("git", ["init", "-q"], { cwd: empty });
+    assert.match(cli([], empty).stderr, /nothing to release/);
   });
 
   it("--history renders every tag", () => {
