@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.1] - 2026-12-27
 
 ### Fixed
 
@@ -24,4 +24,5 @@ All notable changes to this project are documented here. This project follows [S
 - `--release`, `--from`, `--to`, `--style keepachangelog`, `--all`, `--tag-prefix`, `--no-links`, `--json`, `--file`, `--cwd`.
 - Library API: `getCommits`, `parseCommit`, `nextVersion`, `renderRelease`, `insertRelease` and more.
 
+[0.1.1]: https://github.com/acus9345/changelog-zero/releases/tag/v0.1.1
 [0.1.0]: https://github.com/acus9345/changelog-zero/releases/tag/v0.1.0

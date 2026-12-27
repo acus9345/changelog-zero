@@ -1,6 +1,6 @@
 {
   "name": "changelog-zero",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Changelog generator for Conventional Commits with zero dependencies. Groups commits since the last tag, picks the next version, links commits and issues, and updates CHANGELOG.md and package.json.",
   "keywords": [
     "changelog",
